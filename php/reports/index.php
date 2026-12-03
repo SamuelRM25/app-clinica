@@ -873,6 +873,23 @@ try {
         $grouped_labs[$mes_nombre]['dias'][$dia_str]['pacientes'][$paciente_nombre]['labs'][] = $lab;
     }
 
+    // ============ CAJA CHICA (solo administrador) ============
+    $can_view_caja = ($user_type === 'admin');
+    $caja = null;
+    // La caja se ve por mes completo (selector propio en la pestaña)
+    $cc_mes = (isset($_GET['cc_mes']) && preg_match('/^\d{4}-\d{2}$/', $_GET['cc_mes']))
+        ? $_GET['cc_mes']
+        : ($filtro_tipo === 'mes' ? $mes_filtro : substr($fecha_filtro, 0, 7));
+    if ($can_view_caja) {
+        require_once __DIR__ . '/_caja_chica.php';
+        try {
+            $caja = cc_datos_mes($conn, $id_hospital, $cc_mes);
+        } catch (Throwable $e) {
+            error_log('Caja chica: ' . $e->getMessage());
+            $caja = null;
+        }
+    }
+
     // ============ REPORTE DE TRASLADOS (Acceso Restringido) ============
     $can_view_transfers = in_array($user_id, [1, 9, 10]);
     $transfers_data = [];
@@ -2372,6 +2389,63 @@ try {
                 page-break-inside: avoid;
             }
         }
+        /* ===== Caja Chica ===== */
+        .cc-toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: 1.25rem; }
+        .cc-mes { display: flex; align-items: center; gap: .5rem; margin: 0; }
+        .cc-mes label { font-weight: 600; font-size: .85rem; color: var(--color-text-secondary); margin: 0; }
+        .cc-mes input { width: auto; }
+        .cc-nuevo { margin-left: auto; }
+        .cc-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--color-card); border: 1px solid var(--color-border); }
+        .cc-seg-btn { border: 0; background: transparent; padding: .45rem .9rem; border-radius: 9px; font-weight: 600; font-size: .85rem; color: var(--color-text-secondary); cursor: pointer; }
+        .cc-seg-btn.active { background: var(--color-primary); color: #fff; }
+        .cc-list-head { flex-wrap: wrap; gap: .75rem; }
+        .cc-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+        .cc-filters .form-select, .cc-filters .form-control { width: auto; min-width: 170px; }
+        .cc-count { font-size: .82rem; color: var(--color-text-secondary); margin: .25rem 0 .75rem; }
+        .cc-note { font-size: .78rem; color: var(--color-text-secondary); margin-top: .35rem; }
+        .cc-stats { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+        .cc-stats .stat-value { font-variant-numeric: tabular-nums; }
+        .cc-origenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .75rem; }
+        .cc-origen { padding: .8rem 1rem; border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-card); }
+        .cc-origen b { display: block; font-size: .82rem; color: var(--color-text-secondary); font-weight: 600; }
+        .cc-origen span { display: block; font-size: 1.1rem; font-weight: 700; color: var(--color-text); font-variant-numeric: tabular-nums; }
+        .cc-origen .cc-bar { height: 5px; border-radius: 5px; background: rgba(var(--color-success-rgb), .15); margin-top: .5rem; overflow: hidden; }
+        .cc-origen .cc-bar i { display: block; height: 100%; background: var(--color-success); border-radius: 5px; }
+        .cc-tag { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+        .cc-tag--ingreso { background: rgba(var(--color-success-rgb), .12); color: var(--color-success); }
+        .cc-tag--egreso { background: rgba(var(--color-danger-rgb), .12); color: var(--color-danger); }
+        .cc-tag--saldo { background: rgba(var(--color-primary-rgb), .12); color: var(--color-primary); }
+        .cc-table-wrap { max-height: 720px; overflow: auto; }
+        .cc-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--color-card, #fff) !important; box-shadow: inset 0 -1px 0 var(--color-border); }
+        #ccTabla td { font-variant-numeric: tabular-nums; vertical-align: middle; }
+        #ccTabla .text-end { text-align: right; }
+        #ccTabla .cc-saldo { font-weight: 700; white-space: nowrap; }
+        .cc-saldo.neg { color: var(--color-danger); }
+        .cc-in { color: var(--color-success) !important; font-weight: 600; }
+        .cc-out { color: var(--color-danger) !important; font-weight: 600; }
+        .cc-nowrap { white-space: nowrap; }
+        .cc-user { display: block; font-size: .72rem; color: var(--color-text-secondary); margin-top: 2px; }
+        #ccTabla tr.cc-dia td { text-align: left !important; background: var(--color-surface-hover, rgba(0,0,0,.03)); font-weight: 700; padding-top: .6rem; padding-bottom: .6rem; }
+        .cc-dia-tot { float: right; font-weight: 600; font-size: .8rem; color: var(--color-text-secondary); }
+        .cc-dia-tot b { font-weight: 700; }
+        #ccTabla tr.cc-row-saldo td { background: rgba(var(--color-primary-rgb), .06); }
+        .cc-anular { border: 0; background: transparent; color: var(--color-text-secondary); font-size: 1.05rem; padding: 2px 6px; border-radius: 8px; cursor: pointer; }
+        .cc-anular:hover { color: var(--color-danger); background: rgba(var(--color-danger-rgb), .1); }
+        .cc-form { text-align: left; display: grid; gap: .75rem; margin-top: .5rem; }
+        .cc-form label { display: block; font-size: .8rem; font-weight: 700; margin-bottom: .25rem; color: var(--color-text, #222); }
+        .cc-form .swal2-input, .cc-form .swal2-select, .cc-form .swal2-textarea { width: 100%; margin: 0; max-width: none; font-size: .95rem; box-sizing: border-box; }
+        .cc-form .cc-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+        .cc-tipo { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+        .cc-tipo button { padding: .6rem; border-radius: 10px; border: 1px solid #d6dbe1; background: #fff; font-weight: 700; cursor: pointer; }
+        .cc-tipo button.on[data-t="ingreso"] { background: #e8f6ee; border-color: #1f9d55; color: #13753f; }
+        .cc-tipo button.on[data-t="egreso"] { background: #fdecec; border-color: #d64545; color: #b42318; }
+        .cc-hint { font-size: .78rem; color: #5b6470; margin: -.25rem 0 0; }
+        @media (max-width: 640px) {
+            .cc-toolbar, .cc-filters { align-items: stretch; }
+            .cc-nuevo { margin-left: 0; width: 100%; }
+            .cc-filters .form-select, .cc-filters .form-control, .cc-filters .action-btn { flex: 1 1 100%; min-width: 0; }
+            .cc-form .cc-row2 { grid-template-columns: 1fr; }
+        }
     </style>
 
 </head>
@@ -2500,6 +2574,11 @@ try {
                     <button class="reports-tab-btn" data-tab="traslados">
                         <i class="bi bi-arrow-left-right"></i> Traslados
                     </button>
+                    <?php if ($can_view_caja): ?>
+                    <button class="reports-tab-btn" data-tab="caja">
+                        <i class="bi bi-safe2"></i> Caja Chica
+                    </button>
+                    <?php endif; ?>
                     <?php if ($can_view_transfers): ?>
                             <button class="reports-tab-btn" data-tab="transfers">
                                 <i class="bi bi-arrow-left-right"></i> Dispensario
@@ -3542,6 +3621,149 @@ try {
                 </div>
             </div>
 
+            <!-- TAB: CAJA CHICA -->
+            <?php if ($can_view_caja): ?>
+            <div id="tab-caja" class="tab-content">
+                <?php if ($caja === null): ?>
+                    <div class="content-section animate-in">
+                        <div class="empty-state text-center py-4">
+                            <i class="bi bi-exclamation-triangle fs-1 text-warning d-block mb-2"></i>
+                            <p class="mb-0">No se pudo calcular la caja chica. Revise el registro de errores del servidor.</p>
+                        </div>
+                    </div>
+                <?php else:
+                    $cc_meses = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+                    $cc_dias = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+                    $cc_mes_txt = $cc_meses[(int) substr($caja['mes'], 5, 2) - 1] . ' ' . substr($caja['mes'], 0, 4);
+                ?>
+                <div class="cc-toolbar animate-in">
+                    <form class="cc-mes" method="get" action="">
+                        <?php foreach (['filtro_tipo', 'mes_filtro', 'fecha_filtro'] as $cc_k): if (isset($_GET[$cc_k])): ?>
+                            <input type="hidden" name="<?php echo $cc_k; ?>" value="<?php echo htmlspecialchars($_GET[$cc_k]); ?>">
+                        <?php endif; endforeach; ?>
+                        <label for="ccMes">Mes</label>
+                        <input type="month" id="ccMes" name="cc_mes" class="form-control form-control-sm" value="<?php echo htmlspecialchars($caja['mes']); ?>" max="<?php echo date('Y-m'); ?>" onchange="this.form.submit()">
+                    </form>
+                    <div class="cc-seg" role="group" aria-label="Métodos de pago">
+                        <button type="button" class="cc-seg-btn active" data-cc-metodo="todos">Todos los métodos</button>
+                        <button type="button" class="cc-seg-btn" data-cc-metodo="efectivo">Solo efectivo</button>
+                    </div>
+                    <button type="button" class="action-btn cc-nuevo" id="ccNuevo"><i class="bi bi-plus-circle me-1"></i>Registrar movimiento</button>
+                </div>
+
+                <div class="stats-grid cc-stats">
+                    <div class="stat-card animate-in">
+                        <div class="stat-header">
+                            <div><div class="stat-title">Ingresos</div><div class="stat-value cc-in" id="ccIngresos">Q0.00</div></div>
+                            <div class="stat-icon success"><i class="bi bi-arrow-down-circle"></i></div>
+                        </div>
+                        <div class="cc-note" id="ccIngresosN">0 movimientos</div>
+                    </div>
+                    <div class="stat-card animate-in delay-1">
+                        <div class="stat-header">
+                            <div><div class="stat-title">Egresos</div><div class="stat-value cc-out" id="ccEgresos">Q0.00</div></div>
+                            <div class="stat-icon danger"><i class="bi bi-arrow-up-circle"></i></div>
+                        </div>
+                        <div class="cc-note" id="ccEgresosN">0 movimientos</div>
+                    </div>
+                    <div class="stat-card animate-in delay-2 cc-card-saldo">
+                        <div class="stat-header">
+                            <div><div class="stat-title">Saldo en caja</div><div class="stat-value" id="ccSaldo">Q0.00</div></div>
+                            <div class="stat-icon warning"><i class="bi bi-safe2"></i></div>
+                        </div>
+                        <div class="cc-note" id="ccSaldoNota"></div>
+                    </div>
+                </div>
+
+                <div class="content-section animate-in">
+                    <div class="section-header">
+                        <h3 class="section-title"><i class="bi bi-pie-chart section-title-icon"></i> Ingresos por origen</h3>
+                    </div>
+                    <div class="cc-origenes" id="ccOrigenes"></div>
+                </div>
+
+                <div class="content-section animate-in">
+                    <div class="section-header cc-list-head">
+                        <h3 class="section-title"><i class="bi bi-journal-text section-title-icon"></i> Todos los movimientos de <?php echo $cc_mes_txt; ?></h3>
+                        <div class="cc-filters">
+                            <select class="form-select form-select-sm" id="ccTipo" aria-label="Tipo de movimiento">
+                                <option value="">Ingresos y egresos</option>
+                                <option value="ingreso">Solo ingresos</option>
+                                <option value="egreso">Solo egresos</option>
+                                <option value="manual">Solo registrados a mano</option>
+                            </select>
+                            <input type="search" class="form-control form-control-sm" id="ccBuscar" placeholder="Buscar movimiento..." aria-label="Buscar movimiento">
+                            <button type="button" class="action-btn btn-sm" id="ccExportar"><i class="bi bi-download me-1"></i>Exportar CSV</button>
+                        </div>
+                    </div>
+                    <p class="cc-count" id="ccContador"></p>
+                    <?php if (empty($caja['movimientos'])): ?>
+                        <div class="empty-state text-center py-4">
+                            <i class="bi bi-inbox fs-1 text-muted d-block mb-2"></i>
+                            <p class="mb-0">No hay movimientos en <?php echo $cc_mes_txt; ?>.</p>
+                        </div>
+                    <?php else: ?>
+                    <div class="table-responsive cc-table-wrap">
+                        <table class="data-table" id="ccTabla">
+                            <thead>
+                                <tr>
+                                    <th>Hora</th>
+                                    <th>Origen</th>
+                                    <th>Descripción</th>
+                                    <th>Método</th>
+                                    <th class="text-end">Ingreso</th>
+                                    <th class="text-end">Egreso</th>
+                                    <th class="text-end">Saldo</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php $cc_dia_actual = null; foreach ($caja['movimientos'] as $m):
+                                    $cc_dia = date('Y-m-d', strtotime($m['fecha']));
+                                    if ($cc_dia !== $cc_dia_actual): $cc_dia_actual = $cc_dia; $cc_ts = strtotime($cc_dia); ?>
+                                <tr class="cc-dia" data-dia="<?php echo $cc_dia; ?>">
+                                    <td colspan="8">
+                                        <span class="cc-dia-nombre"><?php echo ucfirst($cc_dias[(int) date('w', $cc_ts)]) . ' ' . date('j', $cc_ts) . ' de ' . $cc_meses[(int) date('n', $cc_ts) - 1]; ?></span>
+                                        <span class="cc-dia-tot"></span>
+                                    </td>
+                                </tr>
+                                <?php endif; ?>
+                                <tr class="cc-mov<?php echo $m['tipo'] === 'saldo' ? ' cc-row-saldo' : ''; ?>" data-dia="<?php echo $cc_dia; ?>" data-tipo="<?php echo $m['tipo']; ?>"
+                                    data-efectivo="<?php echo $m['efectivo'] ? '1' : '0'; ?>" data-manual="<?php echo $m['id_mov'] ? '1' : '0'; ?>"
+                                    data-monto="<?php echo number_format($m['monto'], 2, '.', ''); ?>" data-origen="<?php echo htmlspecialchars($m['origen']); ?>"
+                                    data-fecha="<?php echo date('d/m/Y H:i', strtotime($m['fecha'])); ?>">
+                                    <td class="cc-nowrap"><?php echo date('H:i', strtotime($m['fecha'])); ?></td>
+                                    <td><span class="cc-tag cc-tag--<?php echo $m['tipo']; ?>"><?php echo htmlspecialchars($m['origen']); ?></span></td>
+                                    <td><?php echo htmlspecialchars($m['descripcion'] ?? ''); ?><?php if (!empty($m['usuario'])): ?><small class="cc-user">Registró: <?php echo htmlspecialchars($m['usuario']); ?></small><?php endif; ?></td>
+                                    <td><?php echo htmlspecialchars($m['tipo'] === 'egreso' && !$m['id_mov'] ? 'Caja' : ($m['metodo'] ?: 'Sin dato')); ?></td>
+                                    <td class="text-end cc-in"><?php echo $m['tipo'] === 'ingreso' ? 'Q' . number_format($m['monto'], 2) : ''; ?></td>
+                                    <td class="text-end cc-out"><?php echo $m['tipo'] === 'egreso' ? 'Q' . number_format($m['monto'], 2) : ''; ?></td>
+                                    <td class="text-end cc-saldo"></td>
+                                    <td class="text-end"><?php if ($m['id_mov']): ?><button type="button" class="cc-anular" data-id="<?php echo (int) $m['id_mov']; ?>" title="Anular movimiento" aria-label="Anular movimiento"><i class="bi bi-x-circle"></i></button><?php endif; ?></td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php endif; ?>
+                </div>
+
+                <script>
+                    window.CAJA_CHICA = {
+                        mes: <?php echo json_encode($caja['mes']); ?>,
+                        mesTexto: <?php echo json_encode($cc_mes_txt); ?>,
+                        inicio: <?php echo json_encode(round($caja['inicio'], 2)); ?>,
+                        inicioEfectivo: <?php echo json_encode(round($caja['inicio_efectivo'], 2)); ?>,
+                        desdeConteo: <?php echo json_encode($caja['desde_conteo'] ? date('d/m/Y H:i', strtotime($caja['desde_conteo'])) : null); ?>,
+                        catIngreso: <?php echo json_encode(CC_CAT_INGRESO); ?>,
+                        catEgreso: <?php echo json_encode(CC_CAT_EGRESO); ?>,
+                        metodos: <?php echo json_encode(CC_METODOS); ?>
+                    };
+                </script>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
+
             <!-- TAB 5: REPORTES DE TRASLADOS -->
             <?php if ($can_view_transfers): ?>
                     <div id="tab-transfers" class="tab-content">
@@ -4299,6 +4521,173 @@ try {
                 setTimeout(loadAuditoria, 200);
             }
         });
+    </script>
+    <script>
+    /* ===== Caja Chica: saldo, filtros, registro manual y exportación ===== */
+    (function () {
+        const cfg = window.CAJA_CHICA;
+        if (!cfg) return;
+        const q = n => (Number(n) < 0 ? '-' : '') + 'Q' + Math.abs(Number(n)).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const filas = Array.from(document.querySelectorAll('#ccTabla tr.cc-mov'));
+        const dias = Array.from(document.querySelectorAll('#ccTabla tr.cc-dia'));
+        const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+        let metodo = 'todos';
+
+        function render() {
+            const tipo = document.getElementById('ccTipo')?.value || '';
+            const texto = (document.getElementById('ccBuscar')?.value || '').toLowerCase().trim();
+            let saldo = metodo === 'efectivo' ? cfg.inicioEfectivo : cfg.inicio;
+            let conteo = cfg.desdeConteo;
+            let ing = 0, egr = 0, nIng = 0, nEgr = 0, visibles = 0;
+            const origenes = {}, porDia = {};
+            filas.forEach(tr => {
+                const d = tr.dataset, monto = parseFloat(d.monto) || 0;
+                const enMetodo = metodo === 'todos' || d.efectivo === '1';
+                if (!porDia[d.dia]) porDia[d.dia] = { ing: 0, egr: 0, ver: 0 };
+                if (enMetodo) {
+                    // El saldo corre con todos los movimientos del método, aunque la vista esté filtrada
+                    if (d.tipo === 'saldo') { saldo = monto; conteo = d.fecha; }
+                    else if (d.tipo === 'ingreso') { saldo += monto; ing += monto; nIng++; porDia[d.dia].ing += monto; origenes[d.origen] = (origenes[d.origen] || 0) + monto; }
+                    else { saldo -= monto; egr += monto; nEgr++; porDia[d.dia].egr += monto; }
+                }
+                const celda = tr.querySelector('.cc-saldo');
+                celda.textContent = q(saldo);
+                celda.classList.toggle('neg', saldo < 0);
+                const pasaTipo = !tipo || (tipo === 'manual' ? d.manual === '1' : (d.tipo === tipo || (tipo === 'ingreso' && d.tipo === 'saldo')));
+                const ver = enMetodo && pasaTipo && (!texto || tr.textContent.toLowerCase().includes(texto));
+                tr.style.display = ver ? '' : 'none';
+                if (ver) { visibles++; porDia[d.dia].ver++; }
+            });
+            dias.forEach(tr => {
+                const t = porDia[tr.dataset.dia] || { ing: 0, egr: 0, ver: 0 };
+                tr.style.display = t.ver ? '' : 'none';
+                tr.querySelector('.cc-dia-tot').innerHTML = `Ingresos <b class="cc-in">${q(t.ing)}</b> · Egresos <b class="cc-out">${q(t.egr)}</b>`;
+            });
+            const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            set('ccIngresos', q(ing));
+            set('ccEgresos', q(egr));
+            set('ccSaldo', q(saldo));
+            set('ccIngresosN', nIng + (nIng === 1 ? ' movimiento' : ' movimientos'));
+            set('ccEgresosN', nEgr + (nEgr === 1 ? ' movimiento' : ' movimientos'));
+            set('ccSaldoNota', conteo ? 'Desde el saldo actual del ' + conteo + ' ± movimientos' : 'Registre un "Saldo actual" para fijar el dinero en caja');
+            set('ccContador', `Mostrando ${visibles} de ${filas.length} movimientos de ${cfg.mesTexto}`);
+            document.getElementById('ccSaldo')?.classList.toggle('cc-out', saldo < 0);
+
+            const cont = document.getElementById('ccOrigenes');
+            if (cont) {
+                const lista = Object.entries(origenes).sort((a, b) => b[1] - a[1]);
+                const max = lista.length ? lista[0][1] : 1;
+                cont.innerHTML = lista.length ? lista.map(([o, v]) =>
+                    `<div class="cc-origen"><b>${esc(o)}</b><span>${q(v)}</span><div class="cc-bar"><i style="width:${Math.max(3, v / max * 100).toFixed(1)}%"></i></div></div>`).join('')
+                    : '<p class="text-muted mb-0">Sin ingresos en este mes.</p>';
+            }
+        }
+
+        document.querySelectorAll('[data-cc-metodo]').forEach(b => b.addEventListener('click', () => {
+            metodo = b.dataset.ccMetodo;
+            document.querySelectorAll('[data-cc-metodo]').forEach(x => x.classList.toggle('active', x === b));
+            render();
+        }));
+        document.getElementById('ccTipo')?.addEventListener('change', render);
+        document.getElementById('ccBuscar')?.addEventListener('input', render);
+
+        // Exportar: el listado completo del mes (con la vista de método elegida)
+        document.getElementById('ccExportar')?.addEventListener('click', () => {
+            const filasCsv = [['Fecha', 'Origen', 'Descripción', 'Método', 'Ingreso', 'Egreso', 'Saldo']];
+            filas.filter(tr => tr.style.display !== 'none').forEach(tr => {
+                const c = tr.cells, num = i => c[i].textContent.trim().replace(/^Q/, '').replace(/,/g, '');
+                filasCsv.push([tr.dataset.fecha, c[1].textContent.trim(), c[2].textContent.trim().replace(/\s+/g, ' '), c[3].textContent.trim(),
+                    tr.dataset.tipo === 'saldo' ? 'Saldo actual: ' + tr.dataset.monto : num(4), num(5), num(6)]);
+            });
+            const csv = filasCsv.map(r => r.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+            a.download = 'caja_chica_' + cfg.mes + (metodo === 'efectivo' ? '_efectivo' : '') + '.csv';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+
+        async function enviar(payload, ok) {
+            Swal.fire({ title: 'Guardando...', allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+            try {
+                const r = await fetch('caja_chica_api.php', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf() },
+                    body: JSON.stringify(Object.assign({ csrf_token: csrf() }, payload))
+                });
+                const res = await r.json();
+                if (!res.success) throw new Error(res.message || 'No se pudo guardar');
+                await Swal.fire({ icon: 'success', title: ok || res.message, timer: 1400, showConfirmButton: false });
+                Swal.fire({ title: 'Actualizando...', allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+                location.reload();
+            } catch (e) {
+                Swal.fire({ icon: 'error', title: 'Error', text: e.message });
+            }
+        }
+
+        // Registrar movimiento manual
+        document.getElementById('ccNuevo')?.addEventListener('click', async () => {
+            const ahora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+            const opts = l => l.map(o => `<option>${esc(o)}</option>`).join('');
+            const res = await Swal.fire({
+                title: 'Registrar movimiento',
+                width: 560,
+                html: `<div class="cc-form">
+                    <div class="cc-tipo"><button type="button" data-t="ingreso" class="on">Ingreso</button><button type="button" data-t="egreso">Gasto / egreso</button></div>
+                    <div><label for="ccfCat">Opción</label><select id="ccfCat" class="swal2-select">${opts(cfg.catIngreso)}</select></div>
+                    <p class="cc-hint" id="ccfHint"></p>
+                    <div class="cc-row2">
+                        <div><label for="ccfMonto">Monto (Q)</label><input id="ccfMonto" class="swal2-input" type="number" step="0.01" min="0" placeholder="0.00"></div>
+                        <div id="ccfMetWrap"><label for="ccfMet">Método</label><select id="ccfMet" class="swal2-select">${opts(cfg.metodos)}</select></div>
+                    </div>
+                    <div><label for="ccfFecha">Fecha y hora</label><input id="ccfFecha" class="swal2-input" type="datetime-local" value="${ahora}" max="${ahora}"></div>
+                    <div><label for="ccfDesc">Descripción</label><input id="ccfDesc" class="swal2-input" maxlength="255" placeholder="Ej: compra de papelería, reposición del fondo..."></div>
+                </div>`,
+                showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar', focusConfirm: false,
+                didOpen: () => {
+                    const cat = document.getElementById('ccfCat'), hint = document.getElementById('ccfHint'), met = document.getElementById('ccfMetWrap');
+                    let t = 'ingreso';
+                    const upd = () => {
+                        const saldo = t === 'ingreso' && cat.value === 'Saldo actual';
+                        hint.textContent = saldo ? 'Escriba el dinero que hay ahora en caja. Desde este momento el saldo en caja será este monto, más o menos los movimientos que vengan después.' : '';
+                        met.style.visibility = saldo ? 'hidden' : 'visible';
+                    };
+                    document.querySelectorAll('.cc-tipo button').forEach(b => b.addEventListener('click', () => {
+                        t = b.dataset.t;
+                        document.querySelectorAll('.cc-tipo button').forEach(x => x.classList.toggle('on', x === b));
+                        cat.innerHTML = opts(t === 'ingreso' ? cfg.catIngreso : cfg.catEgreso);
+                        document.getElementById('ccfMonto').dataset.tipo = t;
+                        upd();
+                    }));
+                    document.getElementById('ccfMonto').dataset.tipo = 'ingreso';
+                    cat.addEventListener('change', upd); upd();
+                },
+                preConfirm: () => {
+                    const g = id => document.getElementById(id).value.trim();
+                    const tipo = document.getElementById('ccfMonto').dataset.tipo, categoria = g('ccfCat'), monto = parseFloat(g('ccfMonto'));
+                    const esSaldo = tipo === 'ingreso' && categoria === 'Saldo actual';
+                    if (isNaN(monto) || monto < 0 || (!esSaldo && monto <= 0)) return Swal.showValidationMessage('Ingrese un monto mayor a 0');
+                    if (!g('ccfFecha')) return Swal.showValidationMessage('Elija la fecha y hora');
+                    if (/^Otro /.test(categoria) && !g('ccfDesc')) return Swal.showValidationMessage('Escriba una descripción');
+                    return { action: 'crear', tipo, categoria, monto, metodo: g('ccfMet'), fecha: g('ccfFecha'), descripcion: g('ccfDesc') };
+                }
+            });
+            if (res.isConfirmed) enviar(res.value);
+        });
+
+        // Anular movimiento manual
+        document.querySelectorAll('.cc-anular').forEach(b => b.addEventListener('click', async () => {
+            const tr = b.closest('tr');
+            const ok = await Swal.fire({
+                icon: 'warning', title: '¿Anular este movimiento?',
+                text: tr.cells[1].textContent.trim() + ' — ' + q(tr.dataset.monto) + ' (' + tr.dataset.fecha + ')',
+                showCancelButton: true, confirmButtonText: 'Sí, anular', cancelButtonText: 'Cancelar', confirmButtonColor: '#d64545'
+            });
+            if (ok.isConfirmed) enviar({ action: 'anular', id: parseInt(b.dataset.id, 10) }, 'Movimiento anulado');
+        }));
+
+        render();
+    })();
     </script>
 </body>
 
